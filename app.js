@@ -1,7 +1,7 @@
 /* Facturettes : photo de facture -> PDF façon scanner -> Dropbox (Facturettes/Société/Année) */
 'use strict';
 
-const VERSION = '1.0.0';
+const VERSION = '1.0.2';
 
 const COMPANIES = [
   { id: 'O2P',    label: 'O2P',                full: 'Orientation planification prestations', code: 'O2P',          keys: ['o2p', 'orientation'] },
@@ -159,7 +159,7 @@ function loadCv() {
     const timer = setTimeout(() => resolve(false), 30000);
     const done = (c) => { clearTimeout(timer); resolve(c); };
     const s = document.createElement('script');
-    s.src = 'vendor/opencv.js'; s.async = true;
+    s.src = 'opencv.js'; s.async = true;
     s.onerror = () => done(false);
     s.onload = () => {
       let c = window.cv;
@@ -592,11 +592,21 @@ function init() {
     let v = $('baseFolder').value.trim(); if (v && !v.startsWith('/')) v = '/' + v;
     settings.baseFolder = v.replace(/\/$/, '') || '/Facturettes'; saveSettings(); $('baseFolder').value = settings.baseFolder;
   };
-  $('btnAuth').onclick = async () => {
-    settings.appKey = $('appKey').value.trim(); saveSettings();
-    try { const url = await Dbx.startAuth(); window.open(url, '_blank'); }
-    catch (e) { setStatus($('dbxState'), e.message, 'err'); }
+  // iPhone : le lien doit être prêt AVANT le toucher, sinon Safari bloque l'ouverture.
+  const prepareAuth = async () => {
+    const a = $('btnAuth');
+    if (!settings.appKey) { a.setAttribute('href', '#'); return; }
+    try { a.setAttribute('href', await Dbx.startAuth()); } catch (e) { a.setAttribute('href', '#'); }
   };
+  $('appKey').oninput = () => { settings.appKey = $('appKey').value.trim(); saveSettings(); prepareAuth(); };
+  $('btnAuth').onclick = (e) => {
+    if ($('btnAuth').getAttribute('href') === '#') {
+      e.preventDefault();
+      setStatus($('dbxState'), settings.appKey ? 'Préparation… touchez à nouveau dans une seconde.' : "Collez d'abord la clé de l'app Dropbox.", 'err');
+      prepareAuth();
+    }
+  };
+  prepareAuth();
   $('btnAuthCode').onclick = async () => {
     try {
       setStatus($('dbxState'), 'Vérification du code…');

@@ -1,7 +1,7 @@
 /* Cache hors ligne : l'app s'ouvre vite, même avec peu de réseau. */
-const CACHE = 'facturettes-v1.0.0';
+const CACHE = 'facturettes-v1.0.2';
 const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
-  'icon-180.png', 'icon-192.png', 'icon-512.png', 'vendor/opencv.js'];
+  'icon-180.png', 'icon-192.png', 'icon-512.png', 'opencv.js'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
@@ -13,7 +13,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return; // Dropbox : jamais en cache
-  if (url.pathname.includes('/vendor/')) {
+  if (url.pathname.endsWith('/opencv.js')) {
     e.respondWith(caches.match(e.request).then((r) => r || fetch(e.request)));
     return;
   }
