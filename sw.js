@@ -1,5 +1,5 @@
 /* Cache hors ligne : l'app s'ouvre vite, même avec peu de réseau. */
-const CACHE = 'facturettes-v1.0.2';
+const CACHE = 'facturettes-v1.1.0';
 const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png', 'opencv.js'];
 

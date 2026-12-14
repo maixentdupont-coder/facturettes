@@ -1,7 +1,7 @@
 /* Facturettes : photo de facture -> PDF façon scanner -> Dropbox (Facturettes/Société/Année) */
 'use strict';
 
-const VERSION = '1.0.2';
+const VERSION = '1.1.0';
 
 const COMPANIES = [
   { id: 'O2P',    label: 'O2P',                full: 'Orientation planification prestations', code: 'O2P',          keys: ['o2p', 'orientation'] },
@@ -404,9 +404,86 @@ async function onCropOk() {
     const blob = await new Promise((res) => out.toBlob(res, 'image/jpeg', 0.8));
     pages.push({ blob, url: URL.createObjectURL(blob), w: out.width, h: out.height });
     renderPages(); show('screenMain');
+    if (pages.length === 1) readDateFrom(out);
   } catch (e) {
     console.error(e); setStatus($('cropStatus'), 'Erreur : ' + e.message, 'err');
   } finally { btn.disabled = false; }
+}
+
+
+/* ---------- Lecture de la date écrite sur la facture (OCR, sur le téléphone) ---------- */
+const OCR = {
+  lib: 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js',
+  workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/worker.min.js',
+  corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0',
+  langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/fra/4.0.0_best_int',
+};
+let ocrWorkerP = null;
+function loadScript(src) {
+  return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('chargement ' + src)); document.head.appendChild(s); });
+}
+function getOcr() {
+  if (!ocrWorkerP) {
+    ocrWorkerP = (async () => {
+      if (!window.Tesseract) await loadScript(OCR.lib);
+      const w = await window.Tesseract.createWorker('fra', 1, { workerPath: OCR.workerPath, corePath: OCR.corePath, langPath: OCR.langPath });
+      return { w };
+    })().catch((e) => { ocrWorkerP = null; throw e; });
+  }
+  return ocrWorkerP.then((o) => o.w);
+}
+
+const MONTHS = { janv: 1, jan: 1, janvier: 1, fevr: 2, fev: 2, fevrier: 2, mars: 3, mar: 3, avr: 4, avril: 4, mai: 5, juin: 6, juil: 7, juillet: 7,
+  aout: 8, sept: 9, sep: 9, septembre: 9, oct: 10, octobre: 10, nov: 11, novembre: 11, dec: 12, decembre: 12 };
+
+// Cherche une date plausible (pas dans le futur, moins de 3 ans) dans le texte lu.
+function findDate(text, today) {
+  today = today || new Date();
+  const t = norm(text).replace(/[oO](?=\d)|(?<=\d)[oO]/g, '0').replace(/(?<=\d)[il|](?=\d)|[il|](?=\d{1,3}[\/.\-])/g, '1');
+  const cands = [];
+  const re1 = /(?<!\d)(\d{1,2})\s?[\/.\-]\s?(\d{1,2})\s?[\/.\-]\s?(\d{4}|\d{2})(?!\d)/g;
+  let m;
+  while ((m = re1.exec(t))) cands.push([+m[1], +m[2], +m[3], m.index]);
+  const re2 = /(?<!\d)(\d{1,2})(?:er)?\s+([a-z]{3,9})\.?\s+(\d{4}|\d{2})(?!\d)/g;
+  while ((m = re2.exec(t))) { const mo = MONTHS[m[2]] || MONTHS[m[2].slice(0, 4)] || MONTHS[m[2].slice(0, 3)]; if (mo) cands.push([+m[1], mo, +m[3], m.index]); }
+  const re3 = /(?<!\d)(20\d{2})[\/.\-](\d{1,2})[\/.\-](\d{1,2})(?!\d)/g;
+  while ((m = re3.exec(t))) cands.push([+m[3], +m[2], +m[1], m.index]);
+  cands.sort((a, b) => a[3] - b[3]);
+  for (const [d, mo, y0] of cands) {
+    const y = y0 < 100 ? 2000 + y0 : y0;
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) continue;
+    const dt = new Date(y, mo - 1, d);
+    if (dt.getMonth() !== mo - 1) continue;
+    const ageDays = (today - dt) / 86400000;
+    if (ageDays < -1 || ageDays > 3 * 366) continue;
+    return y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  }
+  return null;
+}
+
+let dateTouched = false;
+async function readDateFrom(canvas) {
+  const hint = $('dateHint');
+  hint.textContent = 'Lecture de la date sur la facture…';
+  try {
+    const s = Math.min(1, 1600 / Math.max(canvas.width, canvas.height));
+    const c = document.createElement('canvas'); c.width = Math.round(canvas.width * s); c.height = Math.round(canvas.height * s);
+    c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height);
+    const w = await getOcr();
+    const r = await w.recognize(c);
+    const found = findDate(r.data.text);
+    if (dateTouched) { hint.textContent = 'Date choisie à la main.'; return; }
+    if (found) {
+      $('date').value = found;
+      const [y, mo, d] = found.split('-');
+      hint.textContent = 'Date lue sur la facture : ' + d + '/' + mo + '/' + y + '. Vous pouvez la modifier.';
+    } else {
+      hint.textContent = "Date non trouvée sur la facture : date du jour par défaut. Vous pouvez la modifier.";
+    }
+  } catch (e) {
+    console.warn('ocr', e);
+    if (!dateTouched) hint.textContent = 'Lecture de la date impossible (réseau ?) : date du jour par défaut. Vous pouvez la modifier.';
+  }
 }
 
 /* ---------- Formulaire ---------- */
@@ -472,7 +549,8 @@ function resetForm() {
   document.querySelectorAll('#companies input').forEach((i) => { i.checked = false; });
   setPersons(null); $('personsOther').value = '';
   clients = []; renderClients(); $('clientInput').value = '';
-  $('date').value = todayISO();
+  $('date').value = todayISO(); dateTouched = false;
+  $('dateHint').textContent = 'Lue automatiquement sur la facture après la photo. Elle décide du dossier de l\'année.';
 }
 
 async function onSave() {
@@ -583,6 +661,7 @@ function init() {
   $('clientInput').addEventListener('blur', () => setTimeout(hideSuggest, 150));
   $('btnAddClient').onclick = () => addClient($('clientInput').value);
   $('btnSave').onclick = onSave;
+  $('date').addEventListener('change', () => { dateTouched = true; $('dateHint').textContent = 'Date choisie à la main.'; });
 
   $('btnSettings').onclick = () => { refreshSettingsView(); show('screenSettings'); };
   $('btnGoSettings').onclick = $('btnSettings').onclick;
@@ -627,6 +706,6 @@ function init() {
 }
 
 // Exposé pour les tests
-window.__fx = { buildPdf, fileName, orderCorners, loadCv, detectQuad, warpAndEnhance, mergeClients, get clients() { return clients; }, set clients(v) { clients = v; }, setPersons };
+window.__fx = { findDate, buildPdf, fileName, orderCorners, loadCv, detectQuad, warpAndEnhance, mergeClients, get clients() { return clients; }, set clients(v) { clients = v; }, setPersons };
 
 document.addEventListener('DOMContentLoaded', init);
