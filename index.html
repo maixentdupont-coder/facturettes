@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Facturettes">
+<meta name="theme-color" content="#1f4e79">
+<title>Facturettes</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Facturettes</h1>
+  <button id="btnSettings" class="icon" aria-label="Réglages">⚙️</button>
+</header>
+
+<main>
+  <!-- Écran principal -->
+  <section id="screenMain">
+    <div id="connectBanner" class="banner hidden">
+      L'app n'est pas encore reliée à Dropbox. <button id="btnGoSettings" class="link">Ouvrir les réglages</button>
+    </div>
+
+    <div class="card">
+      <h2>1. La facture</h2>
+      <div id="pages" class="pages"></div>
+      <div class="row">
+        <label class="btn primary">📷 Photo
+          <input id="inCamera" type="file" accept="image/*" capture="environment" hidden>
+        </label>
+        <label class="btn">🖼️ Photothèque
+          <input id="inLibrary" type="file" accept="image/*" hidden>
+        </label>
+      </div>
+      <p class="hint" id="pagesHint">Prenez la facture en photo. Vous pourrez ajouter une 2e page si besoin.</p>
+    </div>
+
+    <div class="card">
+      <h2>2. Sociétés</h2>
+      <div id="companies" class="checks"></div>
+    </div>
+
+    <div class="card">
+      <h2>3. Nombre de personnes</h2>
+      <div class="row" id="persons">
+        <button type="button" class="chip-btn" data-n="1">1</button>
+        <button type="button" class="chip-btn" data-n="2">2</button>
+        <button type="button" class="chip-btn" data-n="3">3</button>
+        <button type="button" class="chip-btn" data-n="4">4</button>
+        <input id="personsOther" type="number" inputmode="numeric" min="5" placeholder="Plus…">
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>4. Clients</h2>
+      <div id="clientChips" class="chips"></div>
+      <div class="ac-wrap">
+        <input id="clientInput" type="text" placeholder="Nom du client" autocomplete="off" autocapitalize="words">
+        <button type="button" id="btnAddClient" class="btn small">Ajouter</button>
+        <ul id="suggest" class="suggest hidden"></ul>
+      </div>
+      <p class="hint">Les noms déjà saisis sont proposés dès 2 lettres.</p>
+    </div>
+
+    <div class="card">
+      <h2>5. Date</h2>
+      <input id="date" type="date">
+      <p class="hint">Par défaut la date du jour. Elle décide du dossier de l'année.</p>
+    </div>
+
+    <button id="btnSave" class="btn primary big">Enregistrer dans Dropbox</button>
+    <p id="saveStatus" class="status"></p>
+  </section>
+
+  <!-- Écran de recadrage -->
+  <section id="screenCrop" class="hidden">
+    <p class="hint">Déplacez les 4 coins sur les bords de la facture.</p>
+    <div id="cropBox" class="crop-box"><canvas id="cropCanvas"></canvas></div>
+    <div class="row">
+      <label class="toggle"><input type="radio" name="mode" value="bw" checked> Noir et blanc</label>
+      <label class="toggle"><input type="radio" name="mode" value="color"> Couleur</label>
+    </div>
+    <div class="row">
+      <button id="btnCropCancel" class="btn">Annuler</button>
+      <button id="btnCropReset" class="btn">Image entière</button>
+      <button id="btnCropOk" class="btn primary">Valider</button>
+    </div>
+    <p id="cropStatus" class="status"></p>
+  </section>
+
+  <!-- Réglages -->
+  <section id="screenSettings" class="hidden">
+    <div class="card">
+      <h2>Connexion Dropbox</h2>
+      <p id="dbxState" class="status"></p>
+      <label>Clé de l'app Dropbox (« App key »)
+        <input id="appKey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </label>
+      <ol class="steps">
+        <li><button id="btnAuth" class="btn">Ouvrir Dropbox pour autoriser</button></li>
+        <li>Connectez-vous avec le compte Dropbox dédié aux factures, cliquez sur « Autoriser », puis copiez le code affiché.</li>
+        <li><input id="authCode" type="text" placeholder="Collez le code ici" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button id="btnAuthCode" class="btn primary">Valider le code</button></li>
+      </ol>
+      <button id="btnLogout" class="btn small danger hidden">Déconnecter Dropbox</button>
+    </div>
+
+    <div class="card">
+      <h2>Dossiers</h2>
+      <label>Dossier principal dans Dropbox
+        <input id="baseFolder" type="text" autocapitalize="off" spellcheck="false">
+      </label>
+      <button id="btnScan" class="btn">Lire les dossiers des sociétés</button>
+      <div id="mapping" class="mapping"></div>
+      <p class="hint">Chaque facture va dans : dossier principal / dossier de la société / année.</p>
+    </div>
+
+    <button id="btnSettingsDone" class="btn primary big">Terminé</button>
+    <p class="hint center">Version <span id="version"></span></p>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
