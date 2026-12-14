@@ -47,7 +47,18 @@
     </div>
 
     <div class="card">
-      <h2>3. Nombre de personnes</h2>
+      <h2>3. Type de dépense</h2>
+      <div class="row" id="types">
+        <button type="button" class="chip-btn" data-t="Restaurant">🍽️ Restaurant</button>
+        <button type="button" class="chip-btn" data-t="Hôtel">🛏️ Hôtel</button>
+        <button type="button" class="chip-btn" data-t="Parking">🅿️ Parking</button>
+        <button type="button" class="chip-btn" data-t="Autre">Autre</button>
+      </div>
+      <input id="typeOther" class="hidden" type="text" placeholder="Précisez (facultatif) : taxi, péage, essence…">
+    </div>
+
+    <div class="card" id="personsCard">
+      <h2>4. Nombre de personnes <span class="opt hidden hint">(facultatif)</span></h2>
       <div class="row" id="persons">
         <button type="button" class="chip-btn" data-n="1">1</button>
         <button type="button" class="chip-btn" data-n="2">2</button>
@@ -58,7 +69,7 @@
     </div>
 
     <div class="card">
-      <h2>4. Clients</h2>
+      <h2>5. Clients</h2>
       <div id="clientChips" class="chips"></div>
       <div class="ac-wrap">
         <input id="clientInput" type="text" placeholder="Nom du client" autocomplete="off" autocapitalize="words">
@@ -69,7 +80,7 @@
     </div>
 
     <div class="card">
-      <h2>5. Date</h2>
+      <h2>6. Date</h2>
       <input id="date" type="date">
       <p class="hint" id="dateHint">Lue automatiquement sur la facture après la photo. Elle décide du dossier de l'année.</p>
     </div>

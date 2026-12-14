@@ -1,7 +1,7 @@
 /* Facturettes : photo de facture -> PDF façon scanner -> Dropbox (Facturettes/Société/Année) */
 'use strict';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 
 const COMPANIES = [
   { id: 'O2P',    label: 'O2P',                full: 'Orientation planification prestations', code: 'O2P',          keys: ['o2p', 'orientation'] },
@@ -264,27 +264,72 @@ function cropFallback(srcCanvas, corners) { // sans OpenCV : simple cadre droit
   return out;
 }
 
-/* ---------- PDF (une image JPEG par page) ---------- */
-function buildPdf(images) {
+/* ---------- PDF (une image JPEG par page + tampon sur la 1re page) ---------- */
+// Texte PDF en WinAnsi (accents français), écrit en hexadécimal.
+const WIN = { '€': 0x80, '‚': 0x82, '„': 0x84, '…': 0x85, '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '–': 0x96, '—': 0x97, 'Œ': 0x8C, 'œ': 0x9C, 'Ÿ': 0x9F };
+function pdfHex(s) {
+  let h = '';
+  for (const ch of s) {
+    let c = ch.charCodeAt(0);
+    if (WIN[ch]) c = WIN[ch]; else if (c > 255 || (c >= 0x80 && c < 0xA0)) c = 0x3F;
+    h += c.toString(16).padStart(2, '0');
+  }
+  return '<' + h + '>';
+}
+function wrapText(s, max) {
+  const out = []; let line = '';
+  s.split(/\s+/).forEach((w) => {
+    if (!line) line = w; else if ((line + ' ' + w).length <= max) line += ' ' + w; else { out.push(line); line = w; }
+  });
+  if (line) out.push(line);
+  return out;
+}
+// stamp : { title, lines: [] } -> opérations PDF dessinées dans une bande blanche sous la facture.
+function stampOps(stamp, pageW, bandH) {
+  const size = 15, titleSize = 18, lead = 20, pad = 16;
+  const lines = [];
+  stamp.lines.forEach((l) => wrapText(l, 44).forEach((x) => lines.push(x)));
+  const longest = Math.max(stamp.title.length * titleSize * 0.6, ...lines.map((l) => l.length * size * 0.52));
+  const w = Math.min(pageW - 40, longest + pad * 2), h = pad * 2 + titleSize + 6 + lines.length * lead;
+  const cx = pageW / 2, cy = bandH / 2;
+  const ang = -2.5 * Math.PI / 180, co = Math.cos(ang).toFixed(4), si = Math.sin(ang).toFixed(4);
+  let o = 'q 1 0 0 1 ' + cx.toFixed(2) + ' ' + cy.toFixed(2) + ' cm ' + co + ' ' + si + ' ' + (-si) + ' ' + co + ' 0 0 cm\n';
+  o += '0.12 0.31 0.55 RG 0.12 0.31 0.55 rg\n';
+  o += '2.2 w ' + (-w / 2).toFixed(1) + ' ' + (-h / 2).toFixed(1) + ' ' + w.toFixed(1) + ' ' + h.toFixed(1) + ' re S\n';
+  o += '0.8 w ' + (-w / 2 + 4).toFixed(1) + ' ' + (-h / 2 + 4).toFixed(1) + ' ' + (w - 8).toFixed(1) + ' ' + (h - 8).toFixed(1) + ' re S\n';
+  let y = h / 2 - pad - titleSize + 2;
+  o += 'BT /F2 ' + titleSize + ' Tf ' + (-w / 2 + pad).toFixed(1) + ' ' + y.toFixed(1) + ' Td ' + pdfHex(stamp.title) + ' Tj ET\n';
+  y -= 6;
+  lines.forEach((l) => { y -= lead; o += 'BT /F1 ' + size + ' Tf ' + (-w / 2 + pad).toFixed(1) + ' ' + y.toFixed(1) + ' Td ' + pdfHex(l) + ' Tj ET\n'; });
+  return { ops: o + 'Q', h };
+}
+
+function buildPdf(images, stamp) {
   const enc = new TextEncoder();
   const parts = []; const offsets = []; let pos = 0;
   const add = (x) => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); pos += b.length; };
   const obj = (n, body) => { offsets[n] = pos; add(n + ' 0 obj\n'); body(); add('\nendobj\n'); };
-  const n = images.length; const count = 2 + n * 3;
+  const n = images.length; const first = 5; const count = first - 1 + n * 3;
   add('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
   obj(1, () => add('<< /Type /Catalog /Pages 2 0 R >>'));
-  const kids = images.map((_, i) => (3 + i * 3) + ' 0 R').join(' ');
+  const kids = images.map((_, i) => (first + i * 3) + ' 0 R').join(' ');
   obj(2, () => add('<< /Type /Pages /Kids [' + kids + '] /Count ' + n + ' >>'));
+  obj(3, () => add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'));
+  obj(4, () => add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'));
   images.forEach((im, i) => {
-    const pW = 595.28, pH = +(pW * im.h / im.w).toFixed(2);
-    const pageN = 3 + i * 3, imgN = pageN + 1, cN = pageN + 2;
-    obj(pageN, () => add('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + pW + ' ' + pH + '] /Resources << /XObject << /Im0 ' + imgN + ' 0 R >> >> /Contents ' + cN + ' 0 R >>'));
+    const pW = 595.28, iH = +(pW * im.h / im.w).toFixed(2);
+    let band = 0, extra = '';
+    if (i === 0 && stamp) { const s0 = stampOps(stamp, pW, 1000); band = Math.ceil(s0.h + 40); extra = '\n' + stampOps(stamp, pW, band).ops; }
+    const pH = +(iH + band).toFixed(2);
+    const pageN = first + i * 3, imgN = pageN + 1, cN = pageN + 2;
+    obj(pageN, () => add('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + pW + ' ' + pH + '] /Resources << /XObject << /Im0 ' + imgN + ' 0 R >> /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' + cN + ' 0 R >>'));
     obj(imgN, () => {
       add('<< /Type /XObject /Subtype /Image /Width ' + im.w + ' /Height ' + im.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + im.bytes.length + ' >>\nstream\n');
       add(im.bytes); add('\nendstream');
     });
-    const content = 'q ' + pW + ' 0 0 ' + pH + ' 0 0 cm /Im0 Do Q';
-    obj(cN, () => add('<< /Length ' + content.length + ' >>\nstream\n' + content + '\nendstream'));
+    const content = 'q ' + pW + ' 0 0 ' + iH + ' 0 ' + band + ' cm /Im0 Do Q' + extra;
+    const cb = enc.encode(content);
+    obj(cN, () => { add('<< /Length ' + cb.length + ' >>\nstream\n'); add(cb); add('\nendstream'); });
   });
   const xref = pos;
   let x = 'xref\n0 ' + (count + 1) + '\n0000000000 65535 f \n';
@@ -487,7 +532,8 @@ async function readDateFrom(canvas) {
 }
 
 /* ---------- Formulaire ---------- */
-let persons = null; let clients = [];
+let persons = null; let clients = []; let expType = null;
+const TYPES = ['Restaurant', 'Hôtel', 'Parking', 'Autre'];
 
 function renderCompanies() {
   const box = $('companies'); box.innerHTML = '';
@@ -500,8 +546,20 @@ function renderCompanies() {
   });
 }
 
+function setType(t) {
+  expType = t;
+  document.querySelectorAll('#types .chip-btn').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
+  $('typeOther').classList.toggle('hidden', t !== 'Autre');
+  $('personsCard').querySelector('.opt').classList.toggle('hidden', t === 'Restaurant' || !t);
+}
+function typeLabel() {
+  if (expType === 'Autre') { const v = $('typeOther').value.trim(); return v || 'Autre'; }
+  return expType;
+}
+
 function setPersons(n) {
   persons = n;
+  document.querySelectorAll('#types .chip-btn').forEach((b) => { b.onclick = () => setType(b.dataset.t); });
   document.querySelectorAll('#persons .chip-btn').forEach((b) => b.classList.toggle('on', Number(b.dataset.n) === n));
   if (n && n <= 4) $('personsOther').value = '';
 }
@@ -547,7 +605,7 @@ function fileName(date, code) {
 function resetForm() {
   pages.forEach((p) => URL.revokeObjectURL(p.url)); pages = []; renderPages();
   document.querySelectorAll('#companies input').forEach((i) => { i.checked = false; });
-  setPersons(null); $('personsOther').value = '';
+  setPersons(null); $('personsOther').value = ''; setType(null); $('typeOther').value = '';
   clients = []; renderClients(); $('clientInput').value = '';
   $('date').value = todayISO(); dateTouched = false;
   $('dateHint').textContent = 'Lue automatiquement sur la facture après la photo. Elle décide du dossier de l\'année.';
@@ -562,7 +620,8 @@ async function onSave() {
   const date = $('date').value || todayISO();
   if (!pages.length) return setStatus(st, 'Ajoutez d\'abord la photo de la facture.', 'err');
   if (!chosen.length) return setStatus(st, 'Cochez au moins une société.', 'err');
-  if (!persons) return setStatus(st, 'Indiquez le nombre de personnes.', 'err');
+  if (!expType) return setStatus(st, 'Choisissez le type : restaurant, hôtel, parking ou autre.', 'err');
+  if (!persons && expType === 'Restaurant') return setStatus(st, 'Indiquez le nombre de personnes.', 'err');
   if (!Dbx.connected()) return setStatus(st, 'Reliez d\'abord l\'app à Dropbox (Réglages).', 'err');
   const missing = chosen.filter((c) => !settings.mapping[c.id]);
   if (missing.length) return setStatus(st, 'Dossier non choisi pour : ' + missing.map((c) => c.label).join(', ') + ' (Réglages).', 'err');
@@ -572,13 +631,17 @@ async function onSave() {
     setStatus(st, 'Création du PDF…');
     const imgs = [];
     for (const p of pages) imgs.push({ bytes: new Uint8Array(await p.blob.arrayBuffer()), w: p.w, h: p.h });
-    const pdf = buildPdf(imgs);
+    const [yy, mm, dd] = date.split('-');
     const year = date.slice(0, 4); const base = settings.baseFolder.replace(/\/$/, '');
     const done = [];
     for (const c of chosen) {
       setStatus(st, 'Envoi vers ' + c.label + '…');
       const folder = base + '/' + settings.mapping[c.id] + '/' + year;
       await Dbx.ensureFolder(folder);
+      const lines = [typeLabel() + ' du ' + dd + '/' + mm + '/' + yy];
+      if (persons) lines.push(persons + (persons > 1 ? ' personnes' : ' personne'));
+      if (clients.length) lines.push((clients.length > 1 ? 'Clients : ' : 'Client : ') + clients.join(', '));
+      const pdf = buildPdf(imgs, { title: c.label.toUpperCase() + (c.full ? ' (' + c.full + ')' : ''), lines });
       const r = await Dbx.upload(folder + '/' + fileName(date, c.code), pdf, 'add');
       done.push(r.path_display || folder);
     }
@@ -653,6 +716,7 @@ function init() {
   $('btnCropReset').onclick = () => { crop.corners = fullCorners(crop.work); drawCrop(); };
   $('btnCropOk').onclick = onCropOk;
 
+  document.querySelectorAll('#types .chip-btn').forEach((b) => { b.onclick = () => setType(b.dataset.t); });
   document.querySelectorAll('#persons .chip-btn').forEach((b) => { b.onclick = () => setPersons(Number(b.dataset.n)); });
   $('personsOther').oninput = () => { const v = parseInt($('personsOther').value, 10); setPersons(null); if (v > 0) persons = v; };
 
